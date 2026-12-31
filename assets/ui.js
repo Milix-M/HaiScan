@@ -29,7 +29,7 @@ function render(){
  $('tiles').innerHTML='<h2><span>手牌　<small>'+s.hand.length+' / '+cap+' 枚</small></span><button class="link" onclick="resetHand()">'+(s.hand.length||s.groups.length?'リセット':'サンプルを試す')+'</button></h2>'+
  s.groups.map((g,i)=>'<div class="line"><div class="mini">'+g.tiles.map(pic).join('')+' '+g.type+'</div><button class="link" onclick="undoGroup('+i+')">戻す</button></div>').join('')+
  '<div class="rack">'+Array.from({length:cap},(_,i)=>'<button class="'+(s.win===i?'win ':'')+(scanned&&scanResults[i]?.weak?'weak':'')+'" onclick="editor('+Math.min(i,s.hand.length)+')">'+(scanned&&scanResults[i]?'<img class="crop" src="'+scanResults[i].photo+'">':'')+(s.hand[i]?pic(s.hand[i]):'<span class="slot">＋</span>')+'</button>').join('')+'</div>'+
- '<div class="hint">'+(scanned?'上が写真、下が候補です。？は特に要確認。<br><button class="link" onclick="$(&quot;scan&quot;).showModal();draw()">枚数・枠を直して再読込</button><br>':'')+(done?'金枠はアガリ牌です。タップで変更できます。':'＋で牌を追加、入力した牌をタップで修正')+'</div>'+
+ '<div class="hint">'+(scanned?'上が写真、下が候補です。？は特に要確認。<br><button class="link" onclick="$(&quot;scan&quot;).showModal();draw()">向き・枚数・枠を調整</button><br>':'')+(done?'金枠はアガリ牌です。タップで変更できます。':'＋で牌を追加、入力した牌をタップで修正')+'</div>'+
  '<div class="row">'+(!done?'<button class="primary" onclick="editor(s.hand.length)">手入力する</button>':'')+
  (s.groups.length<4?'<button style="white-space:nowrap;flex:1" onclick="groupEditor()">鳴き・カン</button>':'')+'</div>'
  let r=done?score(s):null

@@ -22,12 +22,56 @@ function prepare(im){
  const scale=Math.min(1,1800/Math.max(im.width,im.height))
  source=surface(Math.round(im.width*scale),Math.round(im.height*scale))
  source.getContext('2d').drawImage(im,0,0,source.width,source.height)
+ $('number').innerHTML=Array.from({length:capacity()},(_,i)=>'<option value="'+(capacity()-i)+'">'+(capacity()-i)+' 枚</option>').join('')
+ $('gap').checked=true
+ if(verticalRow())rotatePhoto(-1)
+ else detectFrame()
+ if(upsideDown())rotatePhoto(2)
+ $('scan').showModal()
+}
+function pale(r,g,b){
+ return Math.min(r,g,b)>115&&Math.max(r,g,b)-Math.min(r,g,b)<65
+}
+// Compare how concentrated the pale pixels are along each axis. A portrait
+// photo can still contain a horizontal hand, and vice versa.
+function verticalRow(){
+ const scale=320/Math.max(source.width,source.height)
+ const w=Math.max(1,Math.round(source.width*scale)),h=Math.max(1,Math.round(source.height*scale))
+ const g=surface(w,h).getContext('2d')
+ g.drawImage(source,0,0,w,h)
+ const d=g.getImageData(0,0,w,h).data,rows=new Uint16Array(h),cols=new Uint16Array(w)
+ for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+  const i=4*(y*w+x)
+  if(pale(d[i],d[i+1],d[i+2])){rows[y]++;cols[x]++}
+ }
+ const strength=counts=>counts.reduce((sum,n)=>sum+n*n,0)
+ return strength(cols)>strength(rows)*1.15
+}
+function rotatePhoto(turns){
+ const {width:w,height:h}=source
+ const next=turns%2?surface(h,w):surface(w,h)
+ const g=next.getContext('2d')
+ g.translate(next.width/2,next.height/2)
+ g.rotate(turns*Math.PI/2)
+ g.drawImage(source,-w/2,-h/2)
+ source=next
+ // A half-turn keeps the same row axis. Carry any manual edits with it.
+ const edited=turns===2&&(bend||box.some(([x,y],i)=>x!==initialBox[i][0]||y!==initialBox[i][1]))
+ const previous=box,curve=Number($('curve').value)
+ detectFrame()
+ if(edited){
+  box=[2,3,0,1].map(i=>[canvas.width-previous[i][0],canvas.height-previous[i][1]])
+  $('curve').value=-curve
+  draw()
+ }
+}
+function detectFrame(){
  canvas.width=840;canvas.height=Math.round(760*source.height/source.width)+80
  ctx.drawImage(source,40,40,760,canvas.height-80)
  const data=ctx.getImageData(0,0,840,canvas.height).data
  const bright=(x,y)=>{
  const i=4*(y*840+x),r=data[i],g=data[i+1],b=data[i+2]
- return Math.min(r,g,b)>115&&Math.max(r,g,b)-Math.min(r,g,b)<65?1:0
+ return +pale(r,g,b)
  }
  // Locate the strongest continuous band of pale tile faces.
  function span(n,fn){
@@ -42,17 +86,18 @@ function prepare(im){
  const h=canvas.height
  let [top,bottom]=span(h,y=>{let n=0;for(let x=40;x<800;x+=3)n+=bright(x,y);return n-69})
  let [l,r]=span(840,x=>{let n=0;for(let y=top;y<=bottom;y++)n+=bright(x,y);return n-(bottom-top+1)*.32})
- if(r-l<100||bottom-top<18||bottom-top>(r-l)*2/capacity()){
+ const foundBand=r-l>=100&&bottom-top>=18&&bottom-top<=(r-l)*2/capacity()
+ if(!foundBand){
  l=61;r=779;top=h/2-475/capacity();bottom=h-top
  }
  box=[[l,top],[r+1,top],[r+1,bottom+1],[l,bottom+1]]
  initialBox=detectCorners(bright,h)||box
  // A separate group may fall outside the largest connected component.
  const spanWidth=initialBox[1][0]+initialBox[2][0]-initialBox[0][0]-initialBox[3][0]
- if(r-l>spanWidth*.55&&r-l>300&&bottom-top<(r-l)*.25)initialBox=box
+ if(foundBand&&r-l>spanWidth*.55&&r-l>300&&bottom-top<(r-l)*.25)initialBox=box
  // Standing tiles expose a bright strip above the printed faces.
  // Trim it only when a broad, sharp shadow edge spans most of the row.
- if(initialBox===box&&bottom-top>30&&r-l>300){
+ if(foundBand&&initialBox===box&&bottom-top>30&&r-l>300){
   let best=0,cut=0
   for(let y=top+4;y<top+(bottom-top)*.31;y++){
    let drops=0
@@ -74,10 +119,8 @@ function prepare(im){
    }
   }
  }
- $('number').innerHTML=Array.from({length:capacity()},(_,i)=>'<option value="'+(capacity()-i)+'">'+(capacity()-i)+' 枚</option>').join('')
- $('gap').checked=true
  pixels=source.getContext('2d').getImageData(0,0,source.width,source.height).data
- $('scan').showModal();resetFrame()
+ resetFrame()
 }
 let initialBox,pixels,warp,bend=0
 const cross=(a,b,c)=>(b[0]-a[0])*(c[1]-a[1])-(b[1]-a[1])*(c[0]-a[0])
@@ -127,7 +170,8 @@ function detectCorners(bright,h){
  q.sort((a,b)=>a[0]-b[0])
  const [a,d]=q.slice(0,2).sort((a,b)=>a[1]-b[1]),[b,c]=q.slice(2).sort((a,b)=>a[1]-b[1])
  const ratio=(b[0]+c[0]-a[0]-d[0])/(d[1]+c[1]-a[1]-b[1])
- if(!valid([a,b,c,d])||ratio<capacity()*.36||ratio>capacity()*2)return null
+ // Seen from the side, each tile can be much narrower than its height.
+ if(!valid([a,b,c,d])||ratio<capacity()*.22||ratio>capacity()*2)return null
  // Recover edge intersections even when rounded corners shift hull vertices.
  const left=edges[0][0],right=edges[edges.length-1][0]+2
  if(Math.abs(a[0]-d[0])<25&&Math.abs(b[0]-c[0])<25&&right-left>200){
@@ -322,10 +366,31 @@ function layout(n){
  $('split').textContent=groups.length>1?groups.join(' ＋ ')+' 枚':''
  return result
 }
+function cropTile(i){
+ const tile=surface(54,72)
+ tile.getContext('2d').drawImage(zoom,i*54,0,54,72,0,0,54,72)
+ return tile
+}
+// Compare both readings of the same face at a single scale. Vote once for
+// the whole hand so that tile order and the winning tile rotate together.
+function upsideDown(){
+ const flipped=surface(54,72),g=flipped.getContext('2d')
+ g.setTransform(-1,0,0,-1,54,72)
+ let vote=0
+ for(let i=0;i<ranges.length;i++){
+  const tile=cropTile(i)
+  g.drawImage(tile,0,0)
+  const a=infer(tile,1),b=infer(flipped,1)
+  const up=Math.max(...a),down=Math.max(...b)
+  if(a.indexOf(up)===b.indexOf(down)&&Math.abs(up-down)<6)continue
+  vote+=Math.max(-20,Math.min(20,down-up))
+  if(Math.abs(vote)>=60)break
+ }
+ return vote>6
+}
 function recognize(){
  scanResults=ranges.map((_,i)=>{
-  const tile=surface(54,72)
-  tile.getContext('2d').drawImage(zoom,i*54,0,54,72,0,0,54,72)
+  const tile=cropTile(i)
   const ranked=classify(tile)
   return {photo:tile.toDataURL('image/jpeg',.94),ranked,weak:ranked[0][1]-ranked[1][1]<4}
  })
